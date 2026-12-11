@@ -1,0 +1,6 @@
+﻿torch>=2.5.0
+numpy>=1.26.0
+transformers>=4.45.0
+# cupy-cuda11x>=13.0.0
+# cupy-cuda12x>=13.0.0
+
