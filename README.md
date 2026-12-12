@@ -4,6 +4,27 @@
 
 > **v0.9.2 完走（`step=3000 / 3000`, WSD Cosine Decay 完了）**: 凍結 `Qwen4-35B-A3B (UD-IQ2_XXS)` 上で学習完走。`@-40%`（1.67×圧縮）で **`7/25 (28.0%)` / `CE 2.135`**（完全ゼロショット `nolima` で `5/8`, `ta=75%`）、`@-50%`（2.0×圧縮）で **`5/25 (20.0%)` / `CE 2.413`**、`@-70%`（3.3×圧縮）で **`4/25 (16.0%)` / `CE 2.526`**（`step=2900`）、`@-80%`（5.0×圧縮）で **`CE 2.961`**（`step=1150`）を達成。
 
+
+## 0. 最新マイルストーン：`v0.10.0-stage1`（`Full2048CompressorV10`, 165.32M params）
+
+`-90%`〜`-98%` の超圧縮に向けて、V9（162.40M）に **+2.92M パラメータのみ** を追加した **V10 アーキテクチャ** の Stage 1（600 steps, Pure Teacher-KL, 2× V100-16GB, 91.7分）完走マイルストーンです。
+
+### V10 の主な技術革新
+- **微分可能カスタム連続 PLE（`CustomPLEHead` + `q4model.py` Layer-1 PLE 注入）**: 圧縮スロットごとに 2048 次元の連続 PLE デルタを生成し、凍結 35B の Layer 1 `ple_apply`（全4 Hyper-Connection ストリーム）へ直接微分可能に注入。
+- **2段階層型 Dual-Bank + 重み共有 Looped Causal Matryoshka（`slot_block`）**: `r <= 0.16`（`-84%` 以上）で自動的に2段目圧縮へ切り替わり、重み共有ループ（2〜3パス）で極小スロット内の多段情報統合を実行。
+- **Pure Teacher-KL 学習**: ハード CE によるフォーマット偏りを廃し、凍結 Qwen4-35B-A3B の分布忠実度を直接最適化。
+- **プロンプトインジェクション対策済み「問題解決率」評価ハーネス (`training/eval_v10_solve.py`)** ＆ **8ドメイン完全ブラインドベンチビルダー (`training/build_blind_diverse_eval.py`)** を追加。
+
+### Stage 1（`v10_s1b`）評価推移（25問 val, Pure Teacher-KL）
+
+| 圧縮率 | Step 0（V9ベース） | `v10_s1b` ベスト | 備考 |
+| :--- | :--- | :--- | :--- |
+| **`@-80%` (5.0×)** | `KL=1.756` | **`KL=1.342`** (`v10_s1b_best_kl80.pt`) | `-0.414` 改善 |
+| **`@-85%` (6.7×)** | `KL=1.626` | **`KL=1.056`** (`v10_s1b_best_kl85.pt`) | `lme_hard:0.66 / ruler_jp:0.48 / scen_val:0.40` |
+| **`@-90%` (10.0×)** | `KL=1.634` | **`KL=1.101`** (`v10_s1b_best_kl90.pt`) | **10倍圧縮で旧V9の-70% (`KL=1.389`) を大幅に上回る** |
+
+*(現在 Stage 2 として `-95%` / `-98%`（50倍圧縮）特化カリキュラムおよび8ドメイン完全ブラインド問題解決率評価を進行中)*
+
 ## 1. なぜ光学OCR圧縮ではなく、連続ベクトル直接圧縮なのか
 
 テキストを画像化して ViT で圧縮する光学OCR手法（[DeepSeek-OCR](https://arxiv.org/abs/2510.18234), [Glyph](https://arxiv.org/abs/2510.17800)）が注目されていますが、2026年の独立検証（[UCSD COLM 2026](https://arxiv.org/abs/2512.03643), [LensVLM](https://arxiv.org/abs/2605.07019), [VLMs Read Aloud](https://arxiv.org/abs/2611.01517)）では以下の構造的限界が報告されています。
@@ -74,7 +95,10 @@ qwen4-context-compressor/
 └── training/
     ├── prebake_teacher_top128.py  # Sparse Top-128 ロジット & 最終隠れ状態プリベイク
     ├── train_35b_v84_bp.py        # 評価ハーネス・データユーティリティ
-    └── train_35b_v9.py            # V9.2 学習スクリプト
+    ├── train_35b_v9.py            # V9.2 学習スクリプト
+    ├── train_v10_chainsaw.py      # V10 Pure-KL + Stage 1/2 (-98%) 学習スクリプト
+    ├── eval_v10_solve.py          # インジェクション対策済み 問題解決率セルフチェック評価
+    └── build_blind_diverse_eval.py # 8ドメイン公開ブラインドベンチ構築スクリプト
 ```
 
 ## 5. 再現・再学習手順（環境変数でパス指定可能）

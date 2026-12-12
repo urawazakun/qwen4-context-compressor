@@ -732,6 +732,7 @@ class Q4Model(nn.Module):
         ple_toks_list: list[np.ndarray],
         unckpt_layers: set[int] | None = None,
         use_ckpt: bool = True,
+        ple_deltas_list: list[torch.Tensor | None] | None = None,
     ) -> torch.Tensor:
         c = self.cfg
         d0 = self.devices[0]
@@ -760,6 +761,13 @@ class Q4Model(nn.Module):
 
         with torch.no_grad():
             ple = self.ple_embed_packed(ple_toks_list, d0) if c.ple_layers else None
+        if ple is not None and ple_deltas_list is not None and any(pd is not None for pd in ple_deltas_list):
+            delta_parts = [
+                (pd.float().to(d0, non_blocking=True) if pd is not None
+                 else torch.zeros((L, ple.shape[-1]), dtype=torch.float32, device=d0))
+                for pd, L in zip(ple_deltas_list, lens)
+            ]
+            ple = ple + torch.cat(delta_parts, dim=0)
 
         unckpt = unckpt_layers or set()
         for l, _ in self.schedule():
