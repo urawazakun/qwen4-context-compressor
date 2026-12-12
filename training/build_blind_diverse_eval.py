@@ -16,7 +16,7 @@ from huggingface_hub import hf_hub_download
 import pyarrow.parquet as pq
 
 DATA_DIR = os.environ.get("QWEN4_DATA_DIR", "./data")
-TRAIN_JSONL = os.path.join(DATA_DIR, "mega60k", "mega_train_60k.jsonl")
+TRAIN_JSONL = os.environ.get("QWEN4_TRAIN_JSONL", os.path.join(DATA_DIR, "mega60k", "mega_train_60k.jsonl"))
 OUT_JSONL = os.path.join(DATA_DIR, "blind_diverse_eval.jsonl")
 CACHE_DIR = os.path.join(DATA_DIR, "hf_blind_cache")
 os.makedirs(CACHE_DIR, exist_ok=True)
@@ -32,6 +32,7 @@ def norm_key(s: str) -> str:
 def load_train_hashes() -> tuple[set[str], set[str]]:
     q_set, c_set = set(), set()
     if not os.path.exists(TRAIN_JSONL):
+        print(f"[BLIND] WARNING: TRAIN_JSONL not found at {TRAIN_JSONL}; deduplication against training data is SKIPPED! Set QWEN4_TRAIN_JSONL to enforce strict dedup.", flush=True)
         return q_set, c_set
     with open(TRAIN_JSONL, "r", encoding="utf-8") as f:
         for line in f:
