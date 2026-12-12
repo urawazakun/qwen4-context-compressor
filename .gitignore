@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pt
+*.pth
+*.safetensors
+*.gguf
+*.bin
+*.log
+*.tmp
+work/
+models/
+data/
+runs/
+.venv/
+venv/

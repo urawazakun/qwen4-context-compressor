@@ -1,0 +1,4 @@
+qwen4-context-compressor
+Copyright 2026 urawazakun
+
+Includes engine/gdn.py derived from Hugging Face transformers (Apache-2.0).
