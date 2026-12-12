@@ -1,9 +1,8 @@
-# Qwen4 Continuous Context Compressor (`Full2048CompressorV9` — v0.9.2)
+# Qwen4-35B-A3B Frozen Backprop Engine & Continuous Context Compressor (`v0.10.0-stage1` WIP)
 
-凍結した **`Qwen4-35B-A3B`** の Layer-0 に直接連続潜在ベクトル（`[K, 2048]`）を注入する **162.4M パラメータのコンテキスト圧縮器** と、**Tesla V100-16GB × 2 枚（SM70）** で 35B モデル越しの E2E 学習を回すための学習・推論コード一式です。
+**Tesla V100-16GB × 2 枚（SM70）** で凍結 **`Qwen4-35B-A3B (UD-IQ2_XXS)`** 越しに入力埋め込みまで逆伝播できる学習エンジン（`engine/` + Sparse Top-128 プリベイク）と、その上で検証中の連続コンテキスト圧縮器（**V9: 162.4M** / **V10: 165.3M**）のコード・チェックポイント一式です。
 
-> **v0.9.2 完走（`step=3000 / 3000`, WSD Cosine Decay 完了）**: 凍結 `Qwen4-35B-A3B (UD-IQ2_XXS)` 上で学習完走。`@-40%`（1.67×圧縮）で **`7/25 (28.0%)` / `CE 2.135`**（完全ゼロショット `nolima` で `5/8`, `ta=75%`）、`@-50%`（2.0×圧縮）で **`5/25 (20.0%)` / `CE 2.413`**、`@-70%`（3.3×圧縮）で **`4/25 (16.0%)` / `CE 2.526`**（`step=2900`）、`@-80%`（5.0×圧縮）で **`CE 2.961`**（`step=1150`）を達成。
-
+> **現在の到達点 (`v0.10.0-stage1`, WIP)**: V10（Custom Continuous PLE + 2段階層型 Dual-Bank）の Stage 1（600 steps, Pure Teacher-KL）を完走。現在、8ドメイン・78問の完全ブラインドセット上で **無圧縮 / 文脈なし / 切り捨て / 平均プーリング / 同トークン数 RAG / V9 / V10** の問題解決率ベースライン比較を実施中（圧縮器としての実用上の優位性は検証中）。
 
 ## 0. 現在のステータスと正直な位置づけ（`v0.10.0-stage1` WIP）
 
@@ -44,7 +43,7 @@
 
 本プロジェクトの `Full2048CompressorV9` は **162.4M（Qwen4-35B-A3B の 1トークンあたり活性 3B パラメータの約 1/18）** という軽量サイズで、テキスト埋め込みから **直接連続ベクトル空間へ Query-Aware 圧縮** を行います。推論時は Prefill の先頭で 1 回走るだけで、Decode 側の計算コストは一切増えません。
 
-## 2. アーキテクチャ & V9.2 の主な工夫
+## 2. アーキテクチャ（学習エンジン & 圧縮器 V9 / V10）
 
 ### `compressor/compressor_v9.py` (`Full2048CompressorV9`, 162.40M params)
 - **Bank-Separated Query-Aware Compression**: コンテキストをチャンク分割し、質問埋め込みに条件づけて圧縮スロットへ集約。
@@ -59,7 +58,7 @@
 - **Offline Sparse Top-128 Teacher Logit + Final Hidden State Pre-bake** (`training/prebake_teacher_top128.py`): 学習中の Teacher フォワードを完全撤廃し、`~9〜11 秒/step`（`Beff=12`, 10 QA + 2 Cont の LPT パッキング）を実現。
 - **Per-Sequence Task-Balanced Loss (`1/n_tgt`)**: 長尺 Continuation が QA 勾配を圧殺していた v9.1 のボトルネックを解消（QA 87% / Cont 13% に正常化）。
 
-## 3. 最終評価結果（`v9.2`, 3,000 steps 完走, 2× V100-16GB）
+## 3. 過去の参考ログ（`v9.2` 開発用 25問 val・ベースライン未比較）
 
 評価セット（25問、`nolima` は学習データから完全除外したゼロショット評価）：`nolima` (8問), `lme_hard` (6問), `ruler_jp` (6問), `scen_val` (5問)
 
