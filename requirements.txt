@@ -1,4 +1,6 @@
 torch>=2.5.0
 numpy>=1.26.0
 transformers>=4.45.0
+pyarrow>=14.0.0
+huggingface_hub>=0.24.0
 # Optional: cupy-cuda11x or cupy-cuda12x

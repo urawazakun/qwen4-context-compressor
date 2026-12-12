@@ -26,7 +26,7 @@
 
 ### 既知の課題・未検証事項（重要）
 - **KL だけでは情報保持を証明できない**: Step 0（未学習・ループゲート `0.0`）の時点で `-90%` (`KL=1.634`) が `-80%` (`KL=1.756`) より低い KL を示しており、KL 低下は必ずしも原文情報の保持増加を意味しません。現在は自由生成＋インジェクション対策セルフチェックによる **問題解決率 (`training/eval_v10_solve.py`)** へ評価軸を移行しています。
-- **V10 のループ機構は Stage 1 ではほぼ未稼働**: `v10_s1b` 完走時点で `s2_loop_gate` は `0.0019` 程度に留まっており、Stage 1 の KL 改善は主にカスタム PLE ヘッドと Pure-KL によるものです。
+- **V10 のループ機構は Stage 1 ではほぼ未稼働**: `v10_s1b` 完走時点で `s2_loop_gate` は `0.0019` 程度に留まっており、Stage 1 の KL 改善はカスタム PLE ヘッドや既存重みの更新による可能性がありますが、PLE を無効化したアブレーション比較は未実施です。
 - **評価サイズと選定バイアス**: 従来の 25問 val は信頼区間が広く（例：`4/25` の 95%CI は約 6〜35%）、チェックポイント選定と報告に同一セットを使っていました。現在は学習データから完全除外した **8ドメイン 78問ブラインドベンチ (`training/build_blind_diverse_eval.py`)** へ移行中です。
 - **長文・実用面の壁**: 学習は最大 2K・評価は最大 1K〜2K であり、数万トークン級での優位性・質問依存圧縮による KV prefix cache 非再利用のトレードオフ・厳密な識別子（`ruler_jp`）復元はまだ未解決です。
 
@@ -99,14 +99,15 @@ qwen4-context-compressor/
 │   └── tokenizer_compat.py    # Hugging Face AutoTokenizer アダプタ
 ├── compressor/
 │   ├── compressor_v83.py      # V8.3 ベースライン圧縮器
-│   └── compressor_v9.py       # Full2048CompressorV9 (162.40M params)
+│   ├── compressor_v9.py       # Full2048CompressorV9 (162.40M params)
+│   └── compressor_v10.py      # Full2048CompressorV10 (165.32M params, PLE + Dual-Bank)
 └── training/
     ├── prebake_teacher_top128.py  # Sparse Top-128 ロジット & 最終隠れ状態プリベイク
     ├── train_35b_v84_bp.py        # 評価ハーネス・データユーティリティ
     ├── train_35b_v9.py            # V9.2 学習スクリプト
     ├── train_v92_kl200.py         # V9.2 Pure Teacher-KL 学習ユーティリティ
     ├── train_v10_chainsaw.py      # V10 Pure-KL + Stage 1/2 (-98%) 学習スクリプト
-    ├── eval_v10_solve.py          # インジェクション対策済み 問題解決率セルフチェック評価
+    ├── eval_v10_solve.py          # 7系統ベースライン比較・問題解決率セルフチェック評価（長文切捨て除外対応）
     └── build_blind_diverse_eval.py # 8ドメイン公開ブラインドベンチ構築スクリプト
 ```
 
