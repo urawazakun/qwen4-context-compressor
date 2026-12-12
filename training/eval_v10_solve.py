@@ -199,6 +199,8 @@ def main():
     ap.add_argument("--include_raw", action="store_true", default=True)
     ap.add_argument("--baselines", default="no_ctx,trunc,meanpool,rag",
                     help="Comma-separated baselines: no_ctx,trunc,meanpool,rag (empty to disable)")
+    ap.add_argument("--hybrids", default="",
+                    help="Comma-separated comp+raw hybrid specs, e.g. '0.15+0.05' (15%% V10 + 5%% raw RAG = 20%% total)")
     ap.add_argument("--max_new", type=int, default=32)
     ap.add_argument("--out_json", default=os.path.join(E2E_DIR, "eval_v10_solve.json"))
     ap.add_argument("--eval_jsonl", default="")
@@ -260,6 +262,15 @@ def main():
 
     ratios = [float(x) for x in args.ratios.split(",") if x.strip()]
     bl_set = set(x.strip() for x in args.baselines.split(",") if x.strip())
+    hybrids = []
+    for spec in args.hybrids.split(","):
+        spec = spec.strip()
+        if not spec:
+            continue
+        rc_s, rr_s = spec.split("+")
+        hybrids.append((float(rc_s), float(rr_s)))
+
+    all_comp_ratios = sorted(set(ratios + [rc for rc, _ in hybrids]), reverse=True)
 
     modes = []
     if args.include_raw:
@@ -276,6 +287,8 @@ def main():
         if comp_v9 is not None:
             modes.append(f"v9@{r:.2f}")
         modes.append(f"{args.arch}@{r:.2f}")
+    for rc, rr in hybrids:
+        modes.append(f"hybrid@{rc:.2f}+{rr:.2f}")
 
     print(f"[EVAL] Loaded {len(val_items)} items (skipped_over_max_ctx={skipped_long}, max_ctx={args.max_ctx}, max_new={args.max_new})", flush=True)
     print(f"[EVAL] Modes ({len(modes)}): {modes}", flush=True)
@@ -301,7 +314,7 @@ def main():
         # Precompute exact K per ratio from primary compressor so ALL baselines use the EXACT same token budget K
         k_by_r = {}
         comp_cache = {}
-        for r in ratios:
+        for r in all_comp_ratios:
             with torch.amp.autocast("cuda", dtype=torch.float16):
                 if args.arch == "v10":
                     c_emb, c_ple = comp.select_and_refine(H_ctx, x_norm, token_rms, e_q, keep_ratio=r, use_ckpt=False, return_ple=True)
@@ -324,6 +337,33 @@ def main():
                 init_ple = np.concatenate([prefix_ids, q_ids]).astype(np.int64)
                 init_delta = None
                 k_used = 0
+            elif m.startswith("hybrid@"):
+                rc_s, rr_s = m.split("@", 1)[1].split("+")
+                rc, rr = float(rc_s), float(rr_s)
+                c_emb, c_ple = comp_cache[rc]
+                Kc = int(c_emb.shape[0])
+                r_tot = round(rc + rr, 2)
+                K_tot = k_by_r[r_tot] if r_tot in k_by_r else max(Kc + 1, int(round(len(ctx_ids) * (rc + rr))))
+                Kr = max(1, K_tot - Kc)
+                sel_ids = lexical_rag_select(ctx_ids, q_only_ids, Kr)
+                sel_emb = model.embed(torch.tensor(sel_ids, dtype=torch.long, device=d0)).float()
+                init_emb = torch.cat([e_pre, c_emb, sel_emb, e_qtail], dim=0)
+                init_ple = np.concatenate([
+                    prefix_ids,
+                    np.full(Kc, ple_embd_tok, dtype=np.int64),
+                    sel_ids,
+                    q_ids,
+                ]).astype(np.int64)
+                if c_ple is not None:
+                    init_delta = torch.cat([
+                        torch.zeros((e_pre.shape[0], c_ple.shape[-1]), dtype=torch.float32, device=d0),
+                        c_ple,
+                        torch.zeros((sel_emb.shape[0], c_ple.shape[-1]), dtype=torch.float32, device=d0),
+                        torch.zeros((e_qtail.shape[0], c_ple.shape[-1]), dtype=torch.float32, device=d0),
+                    ], dim=0)
+                else:
+                    init_delta = None
+                k_used = Kc + len(sel_ids)
             else:
                 kind, r_str = m.split("@")
                 r = float(r_str)
@@ -414,6 +454,20 @@ def main():
             ties = len(p_ok) - wins - losses
             paired[f"{pm}_vs_{bm}"] = {"wins": wins, "losses": losses, "ties": ties}
             print(f"  {pm:10s} vs {bm:14s}: +{wins:2d} wins / -{losses:2d} losses (ties={ties:2d})", flush=True)
+
+    for rc, rr in hybrids:
+        hm = f"hybrid@{rc:.2f}+{rr:.2f}"
+        if hm not in results:
+            continue
+        h_ok = [x["solved"] for x in results[hm]]
+        r_tot_s = f"@{rc + rr:.2f}"
+        for bm in [m for m in modes if m != hm and (m in ("raw", "no_ctx") or m.endswith(r_tot_s) or m == f"{args.arch}@{rc:.2f}")]:
+            b_ok = [x["solved"] for x in results[bm]]
+            wins = sum(1 for a, b in zip(h_ok, b_ok) if a and not b)
+            losses = sum(1 for a, b in zip(h_ok, b_ok) if b and not a)
+            ties = len(h_ok) - wins - losses
+            paired[f"{hm}_vs_{bm}"] = {"wins": wins, "losses": losses, "ties": ties}
+            print(f"  {hm:16s} vs {bm:14s}: +{wins:2d} wins / -{losses:2d} losses (ties={ties:2d})", flush=True)
 
     with open(args.out_json, "w", encoding="utf-8") as f:
         json.dump({"ckpt": args.ckpt, "v9_ckpt": args.v9_ckpt, "summary": summary, "paired": paired, "details": results}, f, ensure_ascii=False, indent=2)
